@@ -10,7 +10,7 @@ High-level map of how AgentPulse is built. If you're contributing, start here be
 | HTTP | Hono | Small, fast, composes cleanly with Bun.serve. |
 | Frontend | React 19 + Vite + TailwindCSS + Zustand | Fast dev loop, tiny runtime, no Redux ceremony. |
 | ORM | Drizzle | Type-safe SQL that doesn't lie to you at runtime. |
-| DB | SQLite (default) / PostgreSQL (optional) | SQLite for home-labs, Postgres for bigger teams. |
+| DB | SQLite | Single-file, zero-config, comfortable at home-lab scale. Postgres backend is on the roadmap but not implemented yet. |
 | Real-time | Native Bun WebSocket | Low-latency UI updates without a separate pubsub. |
 | Telemetry | Cloudflare Worker + D1 | Anonymous opt-out usage metrics. |
 

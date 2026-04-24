@@ -75,11 +75,7 @@ kubectl apply -f deploy/k8s/
 
 ### Scale-out caveat
 
-SQLite + `WAL` handles single-pod fine. For multi-replica you need:
-
-- **PostgreSQL** (`DATABASE_URL=postgres://…`) — schema parity is automatic via Drizzle.
-- **Shared volume not required** — Postgres handles replication, not the app.
-- **Rolling updates still work** — the AI watcher's run leaser uses row-level leases so two replicas can process different sessions simultaneously.
+SQLite + `WAL` handles single-pod fine. **Multi-replica deployments aren't supported yet** — the Postgres backend needed to share state across replicas is on the roadmap but not implemented. Run a single replica for now (the AI watcher's run leaser already supports horizontal scale-out *once* the backend lands).
 
 ## Env vars reference
 
@@ -88,7 +84,7 @@ SQLite + `WAL` handles single-pod fine. For multi-replica you need:
 | `PORT` | `3000` | | Bun HTTP port. |
 | `HOST` | `0.0.0.0` | | Bind address. |
 | `DISABLE_AUTH` | unset | | `true` skips all dashboard + hook auth. Local only. |
-| `DATABASE_URL` | unset | | Postgres URL. Unset = SQLite at `/app/data/agentpulse.db`. |
+| `DATABASE_URL` | unset | | **Not wired up yet.** Parsed but ignored — falls back to SQLite with a warning log. Postgres backend is on the roadmap. Leave unset. |
 | `DATA_DIR` | `/app/data` | | SQLite file location. |
 | `PUBLIC_URL` | unset | for webhook mode | Canonical external URL. If unset, the Telegram wizard accepts the browser's `window.location.origin`. |
 | `AGENTPULSE_AI_ENABLED` | `false` | to enable AI | Compile-time toggle for the whole AI control plane. |
@@ -116,8 +112,6 @@ Everything else must be behind whatever dashboard auth you use (Authentik, local
 ## Backups
 
 One file: `/app/data/agentpulse.db` (plus `.db-shm` and `.db-wal` during operation). Stop the container, copy it, start it back. Or use SQLite's `.backup` command for online backups.
-
-Postgres: standard `pg_dump`.
 
 The encrypted credentials are useless without the `AGENTPULSE_SECRETS_KEY` — store it somewhere separate from your DB backups.
 

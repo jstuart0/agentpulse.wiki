@@ -7,7 +7,7 @@ Living document. Priorities shift based on user signal (issues, Ask usage, what 
 ### Reliability
 - **Transient-retry** at the LLM adapter level — auto-retry once on rate-limit / 5xx / Ollama cold-start errors so cold starts don't surface as user-visible failures. ([issue TBD])
 - **Multi-arch Docker builds** — `linux/arm64` for Raspberry Pi / M-series Linux VMs.
-- **Postgres parity pass** — current migrations are SQLite-first; verify every `ALTER TABLE` and index lands cleanly on Postgres.
+- **Postgres backend** — today the `DATABASE_URL` env var is parsed but ignored (falls back to SQLite with a warning). Full backend port is on the near-term list: dual-dialect schema, migration runner, raw-SQL audit, test matrix. See the "Build Postgres backend" tracking issue.
 
 ### Integrations
 - **Mistral adapter** ([#1](https://github.com/jstuart0/agentpulse/issues/1))

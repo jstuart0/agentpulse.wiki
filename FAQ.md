@@ -75,7 +75,7 @@ You might have disabled the per-channel `askEnabled` toggle (Settings → Telegr
 ## Deployment
 
 **Can I use Postgres instead of SQLite?**
-Yes — set `DATABASE_URL=postgres://…`. Drizzle handles both.
+Not yet. The `DATABASE_URL` env var is parsed but the Postgres backend isn't implemented — setting it silently falls back to SQLite with a warning log. It's on the roadmap (see the "Build Postgres backend" tracking issue). If you need multi-replica scale-out, hold off until it lands or run a single replica with SQLite.
 
 **How do I upgrade?**
 `docker pull && docker-compose up -d` (or `kubectl rollout restart` on k8s). Migrations are idempotent. See [[Deployment]] → Upgrades.
