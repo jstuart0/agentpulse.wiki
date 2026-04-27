@@ -1,40 +1,50 @@
 # Ask Assistant
 
-A conversational interface layered on top of your live session state. Ask it "how's the auth refactor going?" or "any stuck agents?" and get grounded answers — no hallucinated sessions, no hallucinated file paths.
+A conversational interface layered on top of your live session state. Started life in v0.2.0-pre.1 as a read-only Q&A surface; v0.2.0-pre.3 turned it into a full **command surface** — every state-mutating action goes through the same approval pipeline as the watcher's HITL.
 
 ## When you want it
 
 - You have 5+ agents running across projects and you want a quick status without scanning cards.
 - You're away from the dashboard (phone, coffee shop) and want to check in.
+- You want to launch a session, edit a project, set up an alert rule, or archive a batch of completed sessions in one sentence instead of navigating to the right UI.
 - You want to triage HITL approvals but first need to know what a session is even doing.
 
 ## How it works
+
+Each Ask turn runs through an **intent dispatch chain** before falling through to the normal LLM completion. The chain is ordered from highest-precision (heuristic gates with no LLM cost) to lowest:
 
 ```
 user message
     │
     ▼
-resolver: pick 5–20 candidate sessions
-    │   — fuzzy match on displayName / cwd / branch / currentTask / agentType
-    │   — boost for working + recent sessions
-    │   — "all / every / across" bumps the cap to 20
+0. Open-draft continuation — is a multi-turn drafting flow active for this thread?
+    │ (if yes, route to that handler — e.g. add-project answers, freeform-rule budget question)
     ▼
-context builder: one markdown block per session
-    │   — metadata, plan, tail of meaningful events
-    │   — wrapped in <sessions>…</sessions> as untrusted data
+1. Heuristic gates (no LLM call)
+    ├─ digest gate  — "what happened today" → buildDigest with 5s timeout
+    ├─ search gate  — "show me failed sessions" → FTS query
+    └─ channel gate — "set up a Telegram channel" → createPendingChannel
     ▼
-LLM call with ASK_SYSTEM_PROMPT
-    │   — streaming on web, non-streaming on Telegram
+2. LLM classifier gates (cheap classifier call, opt-in to reasoning_effort:none for local models)
+    ├─ session-action — pin / note / rename / stop / archive / delete
+    ├─ resume         — "continue X with: …"
+    ├─ CRUD           — edit / delete project + template
+    ├─ alert-rule     — "alert me when …"
+    ├─ qa             — "summarize session X" / "why did Y fail"
+    ├─ bulk-action    — "archive all completed sessions on Z"
+    └─ launch         — "open a Claude session for Z"
     ▼
-persist assistant message + provenance (contextSessionIds)
+3. (Nothing matched) — normal Ask LLM completion
+    │ — resolver: pick 5–20 candidate sessions
+    │ — context builder: one markdown block per session
+    │ — LLM call with ASK_SYSTEM_PROMPT
+    ▼
+persist assistant message
 ```
 
-The system prompt enforces:
+State-mutating intents create an `ai_action_requests` row and reply "Queued a *<action>* — approve in inbox." Non-destructive intents (pin, note, rename) execute directly with the resolved session name embedded in the reply for verification. Read-only intents (search, digest, qa) return formatted text directly.
 
-- Base every claim on the `<sessions>` block — never invent sessions, files, or tasks.
-- Be concise (1–4 short paragraphs unless asked for more).
-- Quote displayNames so the UI can linkify.
-- Read-only — if the user asks to change something, explain it can't and point them at the right UI.
+**Classifier failure is visible**: if the LLM provider returns non-JSON (some local models do this when they emit chain-of-thought), the handler prepends a "*Heads up: I tried to detect X but the classifier failed — answering as a normal question*" preamble and falls through to the normal Ask completion. The user is never silently mis-classified.
 
 ## Two surfaces, one thread model
 
@@ -42,17 +52,50 @@ Every Ask thread has an `origin`: `web` or `telegram`. **Delivery follows origin
 
 On the web sidebar you see both (Telegram threads show a blue badge) but the composer is disabled for Telegram-origin threads — new messages have to come through Telegram itself.
 
+Approvals (`act:approve:<id>` / `act:decline:<id>` Telegram callbacks) reach the same atomic-claim resolver regardless of origin, so you can request from web and approve from Telegram (or vice versa) without double-execution.
+
+## Command surface reference
+
+### Read-only (no approval, no mutation)
+
+- *"show me failed sessions"* / *"stuck sessions"* / *"find sessions about auth on agentpulse"* — heuristic gate, FTS-backed result list with status + agentType per hit.
+- *"what happened today"* / *"give me a digest"* — wraps `buildDigest` with a 5s timeout; returns per-project counts of active / completed / failed.
+- *"summarize session brave-falcon"* / *"why did session amber-wolf fail"* — bounded transcript (10k-token tail-truncated), provenance footer in every reply, response cached per `(session, normalized question)` for 15 minutes (invalidated by new events on the session). Sweep purges expired rows hourly.
+
+### Direct execute (no approval)
+
+These execute immediately when the resolved session is unambiguous. Resolved session name is always embedded in the reply for verification. Multiple matches or near-tied BM25 ranks → clarification reply ("Did you mean X, Y, or Z?").
+
+- *"pin brave-falcon"* / *"unpin slate-bear"*
+- *"add a note to brave-falcon: needs review"* — append semantics; existing notes preserved with `\n` separator.
+- *"rename auth-worker to auth-refactor"* — reply includes an explicit undo hint.
+
+### Through approval (`ai_action_requests`)
+
+All of these create an inbox card with Approve / Decline. Approve runs the executor; decline drops the card.
+
+- **Launch** — *"open a Claude Code session for agentpulse"* / *"spin up codex for myapp headless"*. Re-validates the supervisor at execute time and reroutes to a different host if the originally-validated one is gone.
+- **Resume** — *"continue brave-falcon with: refactor the auth module"*. New session in the same cwd with the new prompt. Inbox card shows "Resume of *brave-falcon*" so the approver sees the parent context.
+- **Add project** (multi-turn) — *"add a project myapp at /tmp/myapp"*. The AI walks you through missing fields one turn at a time. Reply `cancel` / `abort` / `stop drafting` / `never mind` to abort from any question.
+- **Edit / delete project + template** — *"edit project agentpulse and change the default model to claude-haiku-4-5"* / *"delete template auth-setup"*. Delete cards include affected-template and affected-session counts.
+- **Stop / archive / delete sessions** — *"stop the auth session"*. Hook-only sessions (no `managed_sessions` row) are pre-flight rejected before creating an action_request.
+- **Bulk session ops** — *"archive all completed sessions older than 3 days on agentpulse"*. Cap at 50 targets, 20-name preview with "+N more" footer. Per-action exclusions (delete excludes active sessions; stop excludes hook-only; archive accepts any).
+- **Notification channel setup** — *"set up a Telegram channel called personal"* / *"add a webhook for alerts"*. Heuristic kind detection (telegram / webhook / email); the executor returns per-kind enrollment instructions.
+- **Project alert rules** — *"alert me when any session on agentpulse fails"* / *"alert when the agent mentions a security concern"*. Constrained types (status_failed / status_completed / status_stuck / no_activity_minutes) plus freeform rules with per-rule daily token budget. See [[Projects]] for the full alert-rule semantics.
+
 ## Web surface (`/ask`)
 
 - Sidebar: thread list, latest first, with project color hint if enabled.
 - Main pane: chat with markdown rendering (headers, lists, code blocks, GFM tables).
 - Composer: Enter to send, Shift+Enter for newline.
 - Clickable session ID chips on assistant replies → jump to the session detail page.
-- Streaming via SSE — tokens render live. Gated on HTTP/2-safe headers (no `Transfer-Encoding` which breaks HTTP/2 through Traefik).
+- Streaming via SSE — tokens render live for the normal Ask completion path. Intent short-circuits emit one SSE event then close.
 
 ## Telegram surface
 
 DM the enrolled bot any question. Each chat maps 1:1 to a persistent thread, so follow-ups carry context. The bot shows a `typing…` indicator while the LLM generates, then replies with the answer (chunked at 3800 chars with newline-preferred boundaries).
+
+Approval cards land as inline-button messages on Telegram automatically when an Ask intent on a Telegram-origin thread queues an action_request.
 
 Requires:
 - Settings → Labs → **Ask assistant** enabled.
@@ -60,36 +103,34 @@ Requires:
 
 Turn off the per-channel `askEnabled` to silence the bot for free-form messages while keeping HITL delivery active.
 
-## Example prompts that work well
+## Spend cap
 
-- *"How is the agentpulse session progressing?"* — resolver picks the session whose cwd ends in `agentpulse`, the LLM answers based on recent events + plan.
-- *"Give me a status across all active tabs"* — breadth hint (`all`) widens the resolver pool; you get a short summary per session.
-- *"Any stuck sessions I should look at?"* — the classifier-derived health tags are included in the context block, so the LLM can flag them.
-- *"What's the last thing the watcher proposed on the auth refactor?"* — recent AI events are in the context, so it can cite the specific decision.
+Every classifier and Q&A call goes through `checkSpendBudget` (preflight) and `addGlobalSpendCents` (postflight). Over-cap gates degrade silently to `kind: "none"` and fall through to normal Ask completion. The daily-spend warning surface is at `/api/v1/ai/diagnostics`.
 
-## Example prompts that *don't* work yet
+Heuristic gates (search, digest, channel-setup) make no LLM call and are free.
 
-- *"Stop the build session"* — the LLM is read-only and will tell you it can't. (Future: action permissions via a tool-calling path.)
-- *"What did I work on yesterday?"* — context is short (most-recent-N events). For retrospective questions, use `/digest` instead.
+## Local-model thinking suppression
+
+When the configured provider is OpenAI-compatible (Ollama, vLLM, llama.cpp), classifier calls send `reasoning_effort: "none"` so qwen3 and similar reasoning models return clean JSON. Empirically `/no_think` slash directives and Ollama's `think: false` flag are silently ignored by Ollama's `/v1/chat/completions` endpoint — `reasoning_effort` is the parameter that actually disables reasoning on that endpoint.
+
+Anthropic / OpenAI / Google / OpenRouter providers receive prompts unchanged (they don't have a thinking-mode toggle to suppress).
 
 ## Costs
 
-Every Ask turn is one LLM call. Token footprint per turn:
-
-- System prompt: ~300 tokens
-- Context block: ~700 tokens per session × N resolved sessions
-- Recent thread history: up to 6 turns × ~300 tokens
-- Output: up to 800 tokens
-
-For a local Ollama Qwen 8B: free, 3–6 seconds per turn on a Mac Studio.
-
-For cloud providers (Anthropic, OpenAI): $0.001–$0.01 per turn depending on context size and tier.
+- **Heuristic intents** (search / digest / channel-setup): free, no LLM call.
+- **Classifier intents**: one cheap classifier call per turn, ~$0.001 on cloud providers, free on local Ollama. Spend tracked.
+- **Per-session Q&A**: one LLM call with up to 10k-token bounded transcript. ~$0.01 on cloud providers, ~5–15s on local Ollama Qwen 8B.
+- **Normal Ask completion** (when no intent matches): one LLM call with ~700 tokens × N resolved sessions. ~$0.001–$0.01 per turn on cloud providers, 3–6 seconds on local Ollama Qwen 8B.
 
 ## Where the code lives
 
-- `src/server/services/ask/resolver.ts` — session scoring + fallback logic.
-- `src/server/services/ask/context-builder.ts` — system prompt + `<sessions>` block renderer.
-- `src/server/services/ask/ask-service.ts` — thread/message persistence, `runAskTurn` (sync) and `runAskTurnStream` (SSE).
-- `src/server/routes/ask.ts` — REST + SSE endpoints.
-- `src/web/pages/AskPage.tsx` — chat UI + SSE consumer.
-- `src/web/components/MarkdownContent.tsx` — markdown renderer.
+- `src/server/services/ask/launch-intent-detector.ts` — every intent gate + classifier
+- `src/server/services/ask/ask-resolver.ts` — shared FTS-backed session picker (with ambiguity protocol)
+- `src/server/services/ask/ask-search-handler.ts` / `ask-digest-handler.ts` — heuristic read-only handlers
+- `src/server/services/ask/ask-launch-handler.ts` / `ask-resume-handler.ts` / `ask-session-action-handler.ts` / `ask-add-project-handler.ts` / `ask-crud-handler.ts` / `ask-channel-handler.ts` / `ask-alert-rule-handler.ts` / `ask-bulk-action-handler.ts` / `ask-qa-handler.ts` — per-intent handlers
+- `src/server/services/ai/action-requests-service.ts` — atomic-claim approval pipeline + KIND_EXECUTORS registry
+- `src/server/services/ai/alert-rule-evaluator.ts` — periodic-sweep evaluators (status_stuck, no_activity_minutes, freeform_match)
+- `src/server/services/ask/ask-service.ts` — `runAskTurn` (sync) and `runAskTurnStream` (SSE) — the dispatch chain itself
+- `src/server/routes/ask.ts` — REST + SSE endpoints
+- `src/web/pages/AskPage.tsx` — chat UI + SSE consumer
+- `src/web/components/inbox/` — per-kind approval card renderers

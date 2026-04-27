@@ -16,7 +16,8 @@ AgentPulse is for you.
 - **Dashboard** — every session (Claude Code + Codex) across every machine, live. Status badges, current-task summary, tool-use counts, plan progress.
 - **Multi-machine** — hooks fire from any laptop / VM / container and stream to one place. Relay on macOS tunnels localhost-only hooks through to a remote server.
 - **AI watcher** — opt-in per-session autonomous loop that reads the transcript, decides what to do next (continue / ask / report / stop), and delivers HITL prompts to your phone.
-- **Ask assistant** — chat with your session state. "How's the auth refactor going?" / "Any stuck agents?" / "Status across all active tabs?"
+- **Projects** — first-class projects with cwd-based session resolution. Templates inherit project defaults with per-field overrides. Auto-created on template save when no project exists for the cwd.
+- **Ask assistant** — chat with your session state. Now also a command surface: launch sessions, edit projects, set up alert rules, archive in bulk, summarize past sessions — all in natural language with HITL approval. "How's the auth refactor going?" / "Any stuck agents?" / "Status across all active tabs?"
 - **Telegram integration** — DM the bot to ask questions or approve HITL requests. Inline buttons, grounded replies.
 - **Self-hosted** — Bun + Hono + SQLite. Single container. Runs on a $100 mini PC.
 
@@ -24,6 +25,7 @@ AgentPulse is for you.
 
 - [[Getting Started]] — install, wire up your first agent, see sessions stream in
 - [[Architecture]] — event flow, data model, where state lives
+- [[Projects]] — projects registry, template linkage, alert rules
 - [[AI Watcher]] — autonomous session observer + HITL loop
 - [[Ask Assistant]] — the global / Telegram chat on top of your session state
 - [[Telegram Channel]] — bot setup, webhook vs. polling, Ask-via-Telegram

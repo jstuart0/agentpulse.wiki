@@ -121,6 +121,49 @@ The public Telegram webhook is mounted **outside** the `api` sub-bundle because 
 
 The watcher's `session_updated` subscription was removed in 0.2 because every hook ingest + every 60-second stale-session tick emitted that event, flooding the queue with no-op "manual" trigger runs. Only `session_event` (real hook events) drives the runner now.
 
+### Action-request approval pipeline (v0.2.0-pre.3)
+
+Every Ask-driven state mutation routes through `ai_action_requests`, an atomic-claim approval table separate from the session-scoped `ai_hitl_requests`:
+
+```
+Ask intent → handler → createActionRequest({kind, payload})
+                              │
+                              ▼ (sits as awaiting_reply)
+                       inbox card + Telegram inline buttons
+                              │
+                          Approve
+                              │
+                              ▼
+                conditional UPDATE awaiting_reply → applying
+                       (atomic claim — only one approval wins)
+                              │
+                              ▼
+                       KIND_EXECUTORS[request.kind]
+                              │
+                              ▼
+                    applied / failed / expired
+                              │
+                              ▼
+                  notifyOriginUser(reply text)
+```
+
+`KIND_EXECUTORS` is a registry object keyed by `kind`. Adding a new action kind is a one-line registry entry plus an executor function — no dispatch refactor needed. Concurrent web + Telegram approvals can't double-execute because the conditional UPDATE returns 0 rows on the loser.
+
+The 13 action kinds today: `launch_request`, `add_project`, `session_stop`, `session_archive`, `session_delete`, `edit_project`, `delete_project`, `edit_template`, `delete_template`, `add_channel`, `create_alert_rule`, `create_freeform_alert_rule`, `bulk_session_action`.
+
+### Project-level alert rules (v0.2.0-pre.3)
+
+Separate from the per-session watcher. `WatcherRunner` runs a 60-second sweep with re-entry guard that evaluates every active rule against the project's sessions:
+
+- `status_failed` / `status_completed` — fired from `event-processor.markSessionFailed` and the SessionEnd handler, NOT from the periodic sweep (event-driven).
+- `status_stuck` — periodic sweep calls `intelligenceForSession` for each candidate.
+- `no_activity_minutes` — periodic sweep checks `endedAt IS NULL AND lastActivityAt < cutoff`.
+- `freeform_match` — periodic sweep classifies new events with a small yes/no LLM call, gated by per-rule daily token budget.
+
+`project_alert_rule_fires` has a UNIQUE constraint on `(rule_id, session_id)` so each rule fires exactly once per session lifetime. First-run backfill at rule creation pre-populates fire rows for currently-matching sessions so a freshly-created rule doesn't notification-storm.
+
+See [[Projects]] for the data model and [[Ask Assistant]] for the natural-language UX.
+
 ## Ask assistant (v0.2)
 
 Different pipeline from the watcher:

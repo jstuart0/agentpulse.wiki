@@ -1,5 +1,7 @@
 # Roadmap
 
+> **Shipped in v0.2.0-pre.3 (2026-04-27):** projects registry with cwd-based session resolution, template ↔ project linkage with live inheritance, AI Ask command surface (12 action_request kinds — launch / resume / pin / archive / stop / delete / edit-project / delete-project / edit-template / delete-template / add-channel / alert-rule / freeform-rule / bulk), project-level alert rules with periodic sweep + first-run backfill, search-result event highlight, telemetry install classification.
+
 Living document. Priorities shift based on user signal (issues, Ask usage, what breaks for real people). "Next" = probably this quarter; "Later" = on the list but no commitment.
 
 ## 🚀 Near-term (next few weeks)
