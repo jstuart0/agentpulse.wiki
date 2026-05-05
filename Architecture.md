@@ -63,21 +63,27 @@ See [[Data Model]] for the full schema (coming soon).
 ```
 app (root)
 ├── /api/v1/channels/telegram/webhook   — public, HMAC-auth'd
-├── /app-api/v1/channels/telegram/webhook — mirror of the above
-└── api (sub-router, merged twice)
-    ├── mounted at /api   (no Traefik auth → hooks, supervisors)
-    └── mounted at /app-api (Traefik forwardauth → dashboard)
-        ├── /v1/health
-        ├── /v1/hooks           — API key
-        ├── /v1/supervisors/*   — supervisor credential
-        ├── /v1/sessions/*      — requireAuth()
-        ├── /v1/ai/*            — requireAuth() + AI build enabled
-        ├── /v1/ai/ask/*        — requireAuth() + askAssistant labs flag
-        ├── /v1/labs/*          — requireAuth()
+├── /api/v1/csp-report                  — public (CSP violation receiver)
+├── /api/v1/auth/*                      — authRouter, public (login, logout, me, signup)
+│                                          /auth/change-password carries requireAuth() in-handler
+└── api (sub-router)
+    └── mounted at /api/v1
+        ├── /health                     — public
+        ├── /ready                      — public
+        ├── /hooks                      — API key
+        ├── /supervisors/*              — supervisor credential
+        ├── /sessions/*                 — requireAuth()
+        ├── /ai/*                       — requireAuth() + AI build enabled
+        ├── /ai/ask/*                   — requireAuth() + askAssistant labs flag
+        ├── /labs/*                     — requireAuth()
         └── …
 ```
 
-The public Telegram webhook is mounted **outside** the `api` sub-bundle because sibling routers (sessions, settings, ai, etc.) use `.use("*", requireAuth())` — wildcard middleware that cascades across the whole bundle when merged with `api.route()`. Bundle isolation is the fix.
+Several routers are mounted directly on `app` (root) rather than via `api.route()`:
+`telegramWebhookRouter`, `cspReportRouter`, and `authRouter`. This is intentional. Sibling routers
+inside the `api` bundle use `.use("*", requireAuth())` — wildcard middleware that Hono cascades
+across the entire parent router when merged with `api.route()`. Any router that must expose
+unauthenticated endpoints must escape this by mounting on the root app instead. (`403a4d5`)
 
 ## AI control plane (v0.2)
 

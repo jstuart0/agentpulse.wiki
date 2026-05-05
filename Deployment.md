@@ -117,15 +117,57 @@ SQLite + `WAL` continues to handle single-pod deployments fine. Use the base man
 | `TELEGRAM_BOT_TOKEN` | unset | | Legacy bootstrap — prefer the in-app paste-token wizard. |
 | `TELEGRAM_WEBHOOK_SECRET` | unset | | Same — legacy. |
 
+## Authentik SSO trust gate (Kubernetes)
+
+The Kubernetes manifests use three Traefik middlewares to wire Authentik SSO for the dashboard. The
+chain runs in this order on every protected route:
+
+1. `agentpulse-strip-client-authentik` — removes any `X-Authentik-*` headers the client supplied,
+   preventing header-forgery attacks.
+2. `agentpulse-forwardauth` — Authentik validates the session and injects identity headers
+   (`X-authentik-username`, `X-authentik-email`, etc.) in its response; Traefik copies them upstream.
+3. `agentpulse-inject-verify` — Traefik appends the `X-Authentik-Verify` shared secret. AgentPulse
+   verifies this value against `AGENTPULSE_AUTHENTIK_TRUST_SECRET` before admitting the identity.
+
+The inject-verify middleware is the key piece: Authentik's Proxy Property Mappings populate JWT
+id_token claims, not forwardauth response headers, so the header injection must happen at the Traefik
+layer instead. See `deploy/k8s/AUTHENTIK-FORWARDAUTH.md` in the repo for the full setup steps,
+Kustomize overlay pattern for the shared secret, and secret rotation procedure.
+
+**Setup summary**:
+
+```bash
+# 1. Generate shared secret
+SECRET=$(openssl rand -hex 32)
+
+# 2. Add to the agentpulse Secret
+kubectl -n agentpulse patch secret agentpulse-secrets \
+  --type='json' \
+  -p='[{"op":"add","path":"/data/AGENTPULSE_AUTHENTIK_TRUST_SECRET","value":"'"$(echo -n "$SECRET" | base64)"'"}]'
+
+# 3. Inject the same value into agentpulse-inject-verify via your private Kustomize overlay
+#    (do not commit it to the base manifest — base uses an empty placeholder)
+
+# 4. Apply and restart
+kubectl apply -k deploy/k8s-homelab/
+kubectl -n agentpulse rollout restart deployment/agentpulse
+```
+
 ## Public-facing routes (must bypass auth)
 
 | Path | Why |
 |---|---|
-| `/api/v1/health` | Liveness / readiness probes. |
+| `/api/v1/health` | Liveness / startup probes. |
+| `/api/v1/ready` | Readiness probe — kubelet has no Authentik session. |
 | `/api/v1/hooks` | Hook ingest. Authenticated by API key bearer. |
 | `/api/v1/hooks/status` | Semantic status updates. Same auth. |
+| `/assets/*` | Vite-built JS/CSS chunks. Browsers need these before any auth session exists; Authentik 302s break Vite's dynamic import with a MIME mismatch. |
+| `/api/v1/auth/me`, `/api/v1/auth/login`, `/api/v1/auth/logout`, `/api/v1/auth/signup` | Login-page bootstrap and local-account auth flows. The login page calls `/auth/me` to detect whether the user is already signed in. |
 | `/api/v1/channels/telegram/webhook` | Telegram bot callback. Authenticated by HMAC secret header. |
-| `/setup.sh`, `/setup-relay.sh`, `/install-local.sh` | Setup scripts. Anyone who can reach the server can pull them. |
+| `/setup.sh`, `/setup-relay.sh`, `/install-local.sh`, `/install-local.ps1` | Setup scripts. Anyone who can reach the server can pull them. |
+| `/api/v1/supervisors/*` | Supervisor agents on remote machines have no Authentik session; per-endpoint `requireSupervisorAuth()` is the auth boundary. |
+
+`/api/v1/auth/change-password` is intentionally **not** bypassed — it enforces `requireAuth()` in-handler.
 
 Everything else must be behind whatever dashboard auth you use (Authentik, local accounts, `DISABLE_AUTH`).
 
