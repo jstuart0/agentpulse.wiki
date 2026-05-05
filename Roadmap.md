@@ -1,5 +1,9 @@
 # Roadmap
 
+> **Shipped in v0.4.0 (2026-05-05):** PostgreSQL backend at parity with SQLite — dual-dialect schema, Drizzle migration runner, advisory-lock rolling-deploy serialization, `PostgresSearchBackend` (ILIKE), two-job GHA CI, `deploy/overlays/postgres/` Kustomize overlay. See CHANGELOG for full details. Follow-ups: pgvector, tsvector search, jsonb payload, LISTEN/NOTIFY transcript sync, FOR UPDATE SKIP LOCKED leaser.
+
+> **Shipped in v0.3.0 (2026-05-05):** audit-remediation campaign — HOST bind hardening, signup default off, settings allowlist, Authentik trust secret, CSP report-only, backup sidecar, restore runbook, and 15 other hardening items.
+
 > **Shipped in v0.2.0-pre.3 (2026-04-27):** projects registry with cwd-based session resolution, template ↔ project linkage with live inheritance, AI Ask command surface (12 action_request kinds — launch / resume / pin / archive / stop / delete / edit-project / delete-project / edit-template / delete-template / add-channel / alert-rule / freeform-rule / bulk), project-level alert rules with periodic sweep + first-run backfill, search-result event highlight, telemetry install classification.
 
 Living document. Priorities shift based on user signal (issues, Ask usage, what breaks for real people). "Next" = probably this quarter; "Later" = on the list but no commitment.
@@ -9,7 +13,7 @@ Living document. Priorities shift based on user signal (issues, Ask usage, what 
 ### Reliability
 - **Transient-retry** at the LLM adapter level — auto-retry once on rate-limit / 5xx / Ollama cold-start errors so cold starts don't surface as user-visible failures. ([issue TBD])
 - **Multi-arch Docker builds** — `linux/arm64` for Raspberry Pi / M-series Linux VMs.
-- **Postgres backend** — today the `DATABASE_URL` env var is parsed but ignored (falls back to SQLite with a warning). Full backend port is on the near-term list: dual-dialect schema, migration runner, raw-SQL audit, test matrix. See the "Build Postgres backend" tracking issue.
+- **Postgres follow-ups** (from v0.4.0): pgvector event embeddings, jsonb `raw_payload` + GIN index, LISTEN/NOTIFY transcript sync, tsvector full-text search, FOR UPDATE SKIP LOCKED leaser, legacy-init removal after soak period.
 
 ### Integrations
 - **Mistral adapter** ([#1](https://github.com/jstuart0/agentpulse/issues/1))

@@ -60,7 +60,7 @@ The repo's `deploy/k8s/` directory has the manifests used in production:
 - `01-secret-template.yaml` — env vars + `AGENTPULSE_SECRETS_KEY` (create this out-of-band, never commit).
 - `02-configmap.yaml` — non-secret config.
 - `03-pvc.yaml` — persistent volume claim for `/app/data` (Ceph-backed in the reference setup).
-- `04-deployment.yaml` — single replica today (SQLite — see scale-out caveat below).
+- `04-deployment.yaml` — deployment (SQLite default; Postgres overlay enables multi-replica).
 - `05-service.yaml` — ClusterIP.
 - `06-middleware.yaml` — Traefik forwardauth + https-redirect middleware.
 - `07-ingressroute.yaml` — multiple routes: public hooks, public Telegram webhook, public setup scripts, protected dashboard.
@@ -70,12 +70,30 @@ kubectl create secret generic agentpulse-secrets \
   -n agentpulse \
   --from-literal=AGENTPULSE_SECRETS_KEY=$(openssl rand -hex 32)
 
-kubectl apply -f deploy/k8s/
+kubectl apply -k deploy/k8s/
 ```
 
-### Scale-out caveat
+### Postgres (multi-replica)
 
-SQLite + `WAL` handles single-pod fine. **Multi-replica deployments aren't supported yet** — the Postgres backend needed to share state across replicas is on the roadmap but not implemented. Run a single replica for now (the AI watcher's run leaser already supports horizontal scale-out *once* the backend lands).
+As of v0.4.0, multi-replica deployments are supported via the `deploy/overlays/postgres/` Kustomize overlay. The overlay:
+
+- Sets `DATABASE_URL` to a Postgres connection string (fill in `secret-patch.yaml`, gitignored).
+- Removes the SQLite backup sidecar.
+- Switches the deployment strategy to `RollingUpdate`.
+
+Rolling deploys are safe: each replica acquires a session-level `pg_advisory_lock` on its migration client connection before running Drizzle migrations. Two replicas booting simultaneously serialize on that lock; no external coordination needed.
+
+```bash
+# Fill in deploy/overlays/postgres/secret-patch.yaml (see the .example file)
+kubectl apply -f deploy/overlays/postgres/secret-patch.yaml -n agentpulse
+kubectl apply -k deploy/overlays/postgres/
+```
+
+See `deploy/overlays/postgres/README.md` for the full pre-flight checklist.
+
+**Connection pool tuning**: `AGENTPULSE_PG_POOL_MAX` (integer [1, 100], default 10). Size based on your Postgres `max_connections` and replica count.
+
+SQLite + `WAL` continues to handle single-pod deployments fine. Use the base manifests (`kubectl apply -k deploy/k8s/`) for single-replica SQLite deployments.
 
 ## Env vars reference
 
@@ -84,8 +102,10 @@ SQLite + `WAL` handles single-pod fine. **Multi-replica deployments aren't suppo
 | `PORT` | `3000` | | Bun HTTP port. |
 | `HOST` | `0.0.0.0` | | Bind address. |
 | `DISABLE_AUTH` | unset | | `true` skips all dashboard + hook auth. Local only. |
-| `DATABASE_URL` | unset | | **Not wired up yet.** Parsed but ignored — falls back to SQLite with a warning log. Postgres backend is on the roadmap. Leave unset. |
-| `DATA_DIR` | `/app/data` | | SQLite file location. |
+| `DATABASE_URL` | `""` (SQLite) | | Postgres connection string. When set to a `postgres://...` URL, AgentPulse uses PostgreSQL. Leave unset for SQLite. Example: `postgres://agentpulse:pw@host:5432/agentpulse?sslmode=require`. |
+| `AGENTPULSE_PG_POOL_MAX` | `10` | | Postgres connection pool size. Integer [1, 100]. Only relevant when `DATABASE_URL` is set. |
+| `AGENTPULSE_LEGACY_INIT` | unset | | SQLite existing-install path. Set `"false"` to force Drizzle migrate on an existing SQLite install. |
+| `DATA_DIR` | `/app/data` | | SQLite file location (ignored when Postgres is active). |
 | `PUBLIC_URL` | unset | for webhook mode | Canonical external URL. If unset, the Telegram wizard accepts the browser's `window.location.origin`. |
 | `AGENTPULSE_AI_ENABLED` | `false` | to enable AI | Compile-time toggle for the whole AI control plane. |
 | `AGENTPULSE_SECRETS_KEY` | unset | if AI is on | 32+ char key used to encrypt LLM API keys, Telegram tokens, webhook secrets. **Losing it breaks all stored credentials.** |
@@ -119,7 +139,9 @@ The encrypted credentials are useless without the `AGENTPULSE_SECRETS_KEY` — s
 
 Pull the new image, run the old container down, start the new one up. Migrations are idempotent (`CREATE TABLE IF NOT EXISTS` + `ALTER TABLE ADD COLUMN` with retry-on-lock). **No downtime migration step required.**
 
-Rolling k8s upgrades work but hit brief SQLite write contention — the 0.2 migration loop retries locks with exponential backoff so the new pod never starts against a stale schema.
+**SQLite**: rolling k8s upgrades work but hit brief write contention during the migration window — the migration loop retries locks with exponential backoff so the new pod never starts against a stale schema. For this reason, the SQLite base manifests use `Recreate` strategy.
+
+**Postgres**: rolling upgrades are safe (no write contention during migration) because the `pg_advisory_lock` serializes replica boot across the migration step. The Postgres overlay uses `RollingUpdate`.
 
 ## Observability
 

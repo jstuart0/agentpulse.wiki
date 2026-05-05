@@ -75,7 +75,11 @@ You might have disabled the per-channel `askEnabled` toggle (Settings → Telegr
 ## Deployment
 
 **Can I use Postgres instead of SQLite?**
-Not yet. The `DATABASE_URL` env var is parsed but the Postgres backend isn't implemented — setting it silently falls back to SQLite with a warning log. It's on the roadmap (see the "Build Postgres backend" tracking issue). If you need multi-replica scale-out, hold off until it lands or run a single replica with SQLite.
+Yes, as of v0.4.0. Set `DATABASE_URL=postgres://user:password@host:5432/dbname?sslmode=require` and AgentPulse uses PostgreSQL. SQLite remains the default when `DATABASE_URL` is unset or empty.
+
+For Kubernetes deployments, use the `deploy/overlays/postgres/` Kustomize overlay — it wires up `DATABASE_URL`, removes the SQLite backup sidecar, and switches the deployment to `RollingUpdate`. See `deploy/overlays/postgres/README.md` and [[Deployment]] → Postgres.
+
+**Limitations in v0.4.0**: vector search (`event_embeddings`) is SQLite-only; Postgres search uses ILIKE (adequate for moderate volumes; tsvector is a follow-up). There is no SQLite→Postgres data migrator — Postgres installs start fresh.
 
 **How do I upgrade?**
 `docker pull && docker-compose up -d` (or `kubectl rollout restart` on k8s). Migrations are idempotent. See [[Deployment]] → Upgrades.
