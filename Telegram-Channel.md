@@ -63,7 +63,7 @@ When a user taps Approve / Decline in Telegram, the callback_query hits AgentPul
 - Your AgentPulse's public hostname resolves to a private IP (LAN). Telegram can't reach it. Switch to polling mode.
 
 **401 "Unauthorized" from Traefik on the webhook**
-- The public webhook route must not be behind Authentik. The deploy manifests route `/api/v1/channels/telegram/webhook` through a middleware-free ingress rule.
+- The public webhook route must not be behind forwardauth. The deploy manifests route `/api/v1/channels/telegram/webhook` through a middleware-free ingress rule.
 
 **Bot responds to HITL but ignores my chat messages**
 - Check Labs → Ask assistant is on.

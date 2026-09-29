@@ -37,8 +37,8 @@ High-level map of how AgentPulse is built. If you're contributing, start here be
 Three guarantees the hook path must uphold:
 
 1. **Fast** — response in <50ms, always return 200. Hook failures must not block the agent.
-2. **Idempotent** — hooks may arrive out of order or duplicated; the event processor deduplicates on `trigger_event_id`.
-3. **Auth-optional** — if `DISABLE_AUTH=true`, any localhost client can post. Otherwise API key via `Authorization: Bearer ap_xxx`.
+2. **Idempotent** — hooks may arrive out of order or duplicated. Every stored event carries a server-derived `dedup_key` (a hash of the tool's own `tool_use_id` for tool/permission events, or of the whole delivery body otherwise), backed by a `UNIQUE(session_id, dedup_key)` index — a retried delivery is never stored twice, and this survives process restarts. Optional `X-AgentPulse-Delivery-Id`/`X-AgentPulse-Origin` request headers improve dedup for non-tool events from a caller that can retry a delivery (a relay, the built-in Codex observer).
+3. **Auth-optional** — if `DISABLE_AUTH=true`, any localhost client can post. Otherwise API key via `Authorization: Bearer ap_xxx` (an `ingest`-scoped key is enough).
 
 ## Data model (condensed)
 
@@ -66,13 +66,18 @@ app (root)
 ├── /api/v1/csp-report                  — public (CSP violation receiver)
 ├── /api/v1/auth/*                      — authRouter, public (login, logout, me, signup)
 │                                          /auth/change-password carries requireAuth() in-handler
+├── /api/v1/internal/*                  — internalRouter, loopback-only (drain, shutdown)
+├── /api/v1/supervisors/*               — supervisorsAgentRouter, supervisor-credential auth
+│                                          (root-mounted ahead of the api bundle — AGEN-17, see below)
 └── api (sub-router)
-    └── mounted at /api/v1
+    └── mounted at /api/v1 (and /app-api/v1)
         ├── /health                     — public
         ├── /ready                      — public
-        ├── /hooks                      — API key
-        ├── /supervisors/*              — supervisor credential
-        ├── /sessions/*                 — requireAuth()
+        ├── /hooks                      — API key (ingest scope)
+        ├── /admin/supervisors/*        — requireAuth() + requireScope("manage")
+        ├── /sessions/*                 — requireAuth() + requireOperatorScope() (observe/manage)
+        ├── /projects/summary           — requireAuth(), observe-scoped
+        ├── /projects/*                 — requireAuth() + manage scope
         ├── /ai/*                       — requireAuth() + AI build enabled
         ├── /ai/ask/*                   — requireAuth() + askAssistant labs flag
         ├── /labs/*                     — requireAuth()
@@ -80,10 +85,17 @@ app (root)
 ```
 
 Several routers are mounted directly on `app` (root) rather than via `api.route()`:
-`telegramWebhookRouter`, `cspReportRouter`, and `authRouter`. This is intentional. Sibling routers
-inside the `api` bundle use `.use("*", requireAuth())` — wildcard middleware that Hono cascades
-across the entire parent router when merged with `api.route()`. Any router that must expose
-unauthenticated endpoints must escape this by mounting on the root app instead. (`403a4d5`)
+`telegramWebhookRouter`, `cspReportRouter`, `authRouter`, `internalRouter`, and — as of the AGEN-17
+fix — `supervisorsAgentRouter`. This is intentional. Sibling routers inside the `api` bundle use
+`.use("*", requireAuth())`/`requireOperatorScope()` wildcard middleware that Hono cascades across the
+entire parent router when merged with `api.route()`. Any router that must expose endpoints with a
+*different* auth model (public, loopback-only, or supervisor-credential rather than operator API key)
+must escape this by mounting on the root app instead, ahead of `api.route("/api", api)`. (`403a4d5`;
+AGEN-17 root-mounted the supervisor agent router the same way after a mount-order bug briefly put it
+*inside* the operator bundle, where the wildcard operator gate shadowed every agent-route handler.)
+The dashboard-management supervisor routes (`/admin/supervisors/*` — enroll, rotate, revoke) stay
+inside the `api` bundle deliberately, since they're operator actions that should go through the
+regular SSO/API-key gate.
 
 ## AI control plane (v0.2)
 

@@ -1,5 +1,21 @@
 # Roadmap
 
+> **On `main`, not yet released:** an MCP server (`agentpulse mcp serve`/`install`, published as
+> `@agentpulse/mcp` once the first `mcp-v*` release tag ships) with `observe`/`manage`-scoped API
+> keys, letting Claude Code / Codex CLI / any MCP client observe and orchestrate a fleet directly —
+> see [[MCP Server]]; durable hook-delivery dedup keyed by identity rather than content comparison,
+> fixing repeated tool calls silently collapsing into one row; a fix for a mount-order bug that
+> crash-looped supervisors enrolled before the AGEN-9 API-key-scope backfill; a fix closing a gap
+> where one supervisor could act on a session another supervisor owned; strict `400` rejection of an
+> unrecognized `agent_type` filter instead of a silent empty result; an observe-safe
+> `GET /projects/summary`. Full detail in the CHANGELOG's `[Unreleased]` section, and in
+> [[Upgrading]] for what to do before pulling a build past this point.
+
+> **Shipped in v0.5.0 (2026-07-17):** client-currency release — six new Claude Code hook events and
+> five new Codex CLI hook events, permission-wait visibility on the dashboard, Claude native
+> session-name sync (statusline → `displayName`), per-host client version capture, and a permanent
+> hook-event parity CI guard.
+
 > **Shipped in v0.4.0 (2026-05-05):** PostgreSQL backend at parity with SQLite — dual-dialect schema, Drizzle migration runner, advisory-lock rolling-deploy serialization, `PostgresSearchBackend` (ILIKE), two-job GHA CI, `deploy/overlays/postgres/` Kustomize overlay. See CHANGELOG for full details. Follow-ups: pgvector, tsvector search, jsonb payload, LISTEN/NOTIFY transcript sync, FOR UPDATE SKIP LOCKED leaser.
 
 > **Shipped in v0.3.0 (2026-05-05):** audit-remediation campaign — HOST bind hardening, signup default off, settings allowlist, Authentik trust secret, CSP report-only, backup sidecar, restore runbook, and 15 other hardening items.
@@ -22,7 +38,6 @@ Living document. Priorities shift based on user signal (issues, Ask usage, what 
 - **Discord channel** ([#3](https://github.com/jstuart0/agentpulse/issues/3))
 
 ### DX
-- **CI on PRs** — GitHub Actions running biome + typecheck + tests ([#9](https://github.com/jstuart0/agentpulse/issues/9)).
 - **Diagnostic CLI** (`bun run diagnose`) ([#6](https://github.com/jstuart0/agentpulse/issues/6)).
 - **Linux install script** ([#4](https://github.com/jstuart0/agentpulse/issues/4)).
 

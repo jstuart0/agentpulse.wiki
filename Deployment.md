@@ -1,19 +1,19 @@
 # Deployment
 
-Three deployment shapes are first-class: local Docker, Docker Compose behind Traefik, and Kubernetes with Authentik SSO. Pick the lightest one that fits.
+Three deployment shapes are first-class: local Docker, Docker Compose behind Traefik, and Kubernetes with forwardauth SSO (Authentik by default; any forwardauth-capable IdP works — Authelia, oauth2-proxy, Pomerium, Cloudflare Access). Pick the lightest one that fits.
 
 ## Local (single user, single machine)
 
 ```bash
 docker run -d \
   --name agentpulse \
-  -p 3000:3000 \
+  -p 127.0.0.1:3000:3000 \
   -v agentpulse-data:/app/data \
   -e DISABLE_AUTH=true \
   ghcr.io/jstuart0/agentpulse:latest
 ```
 
-That's it. Open http://localhost:3000.
+That's it. Open http://localhost:3000. The `127.0.0.1:` prefix keeps the auth-disabled port off your LAN — never publish it with bare `-p 3000:3000` while `DISABLE_AUTH=true`.
 
 To persist AI features across restarts, also set:
 
@@ -38,9 +38,9 @@ services:
       AGENTPULSE_SECRETS_KEY: "${AGENTPULSE_SECRETS_KEY}"
     labels:
       traefik.enable: "true"
-      # Dashboard (behind Authentik)
+      # Dashboard (behind your forwardauth IdP)
       traefik.http.routers.agentpulse.rule: "Host(`agentpulse.example.com`)"
-      traefik.http.routers.agentpulse.middlewares: "authentik-forwardauth@file"
+      traefik.http.routers.agentpulse.middlewares: "forwardauth@file"
       traefik.http.routers.agentpulse.tls.certresolver: "le"
       # Public hook + webhook paths — NO auth middleware
       traefik.http.routers.agentpulse-public.rule: "Host(`agentpulse.example.com`) && (PathPrefix(`/api/v1/hooks`) || PathPrefix(`/api/v1/channels/telegram/webhook`) || PathPrefix(`/setup`))"
@@ -50,7 +50,7 @@ volumes:
   agentpulse-data:
 ```
 
-Two Traefik routers: one with Authentik forwardauth for the dashboard, one without for paths that need to be publicly reachable (hook ingest, Telegram webhook, setup scripts).
+Two Traefik routers: one with forwardauth (Authentik by default) for the dashboard, one without for paths that need to be publicly reachable (hook ingest, Telegram webhook, setup scripts).
 
 ## Kubernetes (reference manifests)
 
@@ -95,13 +95,19 @@ See `deploy/overlays/postgres/README.md` for the full pre-flight checklist.
 
 SQLite + `WAL` continues to handle single-pod deployments fine. Use the base manifests (`kubectl apply -k deploy/k8s/`) for single-replica SQLite deployments.
 
+### Upgrading to migration 0003 (event dedup)
+
+If you're upgrading across the release that added `events.dedup_key` (hook-delivery
+dedup), read [[Upgrading]] first — Postgres deployments with a large `events`
+table may want to build the new unique index out-of-band before rolling out.
+
 ## Env vars reference
 
 | Name | Default | Required | Description |
 |---|---|---|---|
 | `PORT` | `3000` | | Bun HTTP port. |
-| `HOST` | `0.0.0.0` | | Bind address. |
-| `DISABLE_AUTH` | unset | | `true` skips all dashboard + hook auth. Local only. |
+| `HOST` | `127.0.0.1` | | Bind address. The published Docker image overrides this to `0.0.0.0` via `ENV HOST=0.0.0.0`; a bare `bun run start` binds localhost only. |
+| `DISABLE_AUTH` | unset | | `true` skips all dashboard + hook auth. Local only. Never combine with binding `0.0.0.0`/publishing the port to your LAN. |
 | `DATABASE_URL` | `""` (SQLite) | | Postgres connection string. When set to a `postgres://...` URL, AgentPulse uses PostgreSQL. Leave unset for SQLite. Example: `postgres://agentpulse:pw@host:5432/agentpulse?sslmode=require`. |
 | `AGENTPULSE_PG_POOL_MAX` | `10` | | Postgres connection pool size. Integer [1, 100]. Only relevant when `DATABASE_URL` is set. |
 | `AGENTPULSE_LEGACY_INIT` | unset | | SQLite existing-install path. Set `"false"` to force Drizzle migrate on an existing SQLite install. |
@@ -117,24 +123,28 @@ SQLite + `WAL` continues to handle single-pod deployments fine. Use the base man
 | `TELEGRAM_BOT_TOKEN` | unset | | Legacy bootstrap — prefer the in-app paste-token wizard. |
 | `TELEGRAM_WEBHOOK_SECRET` | unset | | Same — legacy. |
 
-## Authentik SSO trust gate (Kubernetes)
+## Forwardauth SSO trust gate (Kubernetes)
 
-The Kubernetes manifests use three Traefik middlewares to wire Authentik SSO for the dashboard. The
+The Kubernetes manifests use three Traefik middlewares to wire forwardauth SSO for the dashboard —
+provider-agnostic: Authentik is the documented default (zero config needed), but Authelia,
+oauth2-proxy, Pomerium, and Cloudflare Access all work via `FORWARDAUTH_HEADER_*` env overrides. The
 chain runs in this order on every protected route:
 
-1. `agentpulse-strip-client-authentik` — removes any `X-Authentik-*` headers the client supplied,
+1. `agentpulse-strip-client-forwardauth` — removes any client-supplied IdP identity headers,
    preventing header-forgery attacks.
-2. `agentpulse-forwardauth` — Authentik validates the session and injects identity headers
-   (`X-authentik-username`, `X-authentik-email`, etc.) in its response; Traefik copies them upstream.
-3. `agentpulse-inject-verify` — Traefik appends the `X-Authentik-Verify` shared secret. AgentPulse
-   verifies this value against `AGENTPULSE_AUTHENTIK_TRUST_SECRET` before admitting the identity.
+2. `agentpulse-forwardauth` — your IdP validates the session and injects identity headers
+   (username, email, groups, etc.) in its response; Traefik copies them upstream.
+3. `agentpulse-inject-verify` — Traefik appends a shared-secret verify header. AgentPulse verifies
+   this value against `FORWARDAUTH_TRUST_SECRET` before admitting the identity (legacy alias
+   `AGENTPULSE_AUTHENTIK_TRUST_SECRET` still accepted for one release).
 
-The inject-verify middleware is the key piece: Authentik's Proxy Property Mappings populate JWT
-id_token claims, not forwardauth response headers, so the header injection must happen at the Traefik
-layer instead. See `deploy/k8s/AUTHENTIK-FORWARDAUTH.md` in the repo for the full setup steps,
-Kustomize overlay pattern for the shared secret, and secret rotation procedure.
+The inject-verify middleware is the key piece: an IdP's own property-mapping/claims config populates
+JWT tokens, not forwardauth response headers, so the header injection must happen at the Traefik
+layer instead. See `deploy/k8s/FORWARDAUTH.md` in the repo for the full setup steps (generic
+concepts plus per-provider configuration), the Kustomize overlay pattern for the shared secret, and
+the secret-rotation runbook (`deploy/k8s/RUNBOOK-secrets-rotation.md`).
 
-**Setup summary**:
+**Setup summary (Authentik, the default)**:
 
 ```bash
 # 1. Generate shared secret
@@ -143,7 +153,7 @@ SECRET=$(openssl rand -hex 32)
 # 2. Add to the agentpulse Secret
 kubectl -n agentpulse patch secret agentpulse-secrets \
   --type='json' \
-  -p='[{"op":"add","path":"/data/AGENTPULSE_AUTHENTIK_TRUST_SECRET","value":"'"$(echo -n "$SECRET" | base64)"'"}]'
+  -p='[{"op":"add","path":"/data/FORWARDAUTH_TRUST_SECRET","value":"'"$(echo -n "$SECRET" | base64)"'"}]'
 
 # 3. Inject the same value into agentpulse-inject-verify via your private Kustomize overlay
 #    (do not commit it to the base manifest — base uses an empty placeholder)
@@ -158,18 +168,18 @@ kubectl -n agentpulse rollout restart deployment/agentpulse
 | Path | Why |
 |---|---|
 | `/api/v1/health` | Liveness / startup probes. |
-| `/api/v1/ready` | Readiness probe — kubelet has no Authentik session. |
-| `/api/v1/hooks` | Hook ingest. Authenticated by API key bearer. |
+| `/api/v1/ready` | Readiness probe — kubelet has no forwardauth session. |
+| `/api/v1/hooks` | Hook ingest. Authenticated by API key bearer (`ingest` scope). |
 | `/api/v1/hooks/status` | Semantic status updates. Same auth. |
-| `/assets/*` | Vite-built JS/CSS chunks. Browsers need these before any auth session exists; Authentik 302s break Vite's dynamic import with a MIME mismatch. |
+| `/assets/*` | Vite-built JS/CSS chunks. Browsers need these before any auth session exists; a forwardauth redirect breaks Vite's dynamic import with a MIME mismatch otherwise. |
 | `/api/v1/auth/me`, `/api/v1/auth/login`, `/api/v1/auth/logout`, `/api/v1/auth/signup` | Login-page bootstrap and local-account auth flows. The login page calls `/auth/me` to detect whether the user is already signed in. |
 | `/api/v1/channels/telegram/webhook` | Telegram bot callback. Authenticated by HMAC secret header. |
 | `/setup.sh`, `/setup-relay.sh`, `/install-local.sh`, `/install-local.ps1` | Setup scripts. Anyone who can reach the server can pull them. |
-| `/api/v1/supervisors/*` | Supervisor agents on remote machines have no Authentik session; per-endpoint `requireSupervisorAuth()` is the auth boundary. |
+| `/api/v1/supervisors/*` | Supervisor agents on remote machines have no forwardauth session; per-endpoint `requireSupervisorAuth()` is the auth boundary. Root-mounted ahead of the operator route bundle (AGEN-17) so it can never be shadowed by the operator scope gate. |
 
 `/api/v1/auth/change-password` is intentionally **not** bypassed — it enforces `requireAuth()` in-handler.
 
-Everything else must be behind whatever dashboard auth you use (Authentik, local accounts, `DISABLE_AUTH`).
+Everything else must be behind whatever dashboard auth you use (forwardauth SSO, local accounts, `DISABLE_AUTH`).
 
 ## Backups
 

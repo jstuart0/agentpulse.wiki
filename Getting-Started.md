@@ -9,7 +9,7 @@ The fastest path is Docker with auth disabled (safe for local-only use):
 ```bash
 docker run -d \
   --name agentpulse \
-  -p 3000:3000 \
+  -p 127.0.0.1:3000:3000 \
   -v agentpulse-data:/app/data \
   -e DISABLE_AUTH=true \
   ghcr.io/jstuart0/agentpulse:latest
@@ -17,7 +17,9 @@ docker run -d \
 
 That's it. Open http://localhost:3000 — you'll see an empty dashboard with a **Getting Started** card.
 
-> **Running it on a server you want to access remotely?** See [[Deployment]] for the Authentik SSO + Traefik setup the reference k8s manifests use.
+> **Security note:** the `127.0.0.1:` prefix binds the port to localhost only. Bare `-p 3000:3000` publishes the auth-disabled server on every network interface — never combine that with `DISABLE_AUTH=true`.
+
+> **Running it on a server you want to access remotely?** See [[Deployment]] for the forwardauth SSO (Authentik by default) + Traefik setup the reference k8s manifests use.
 
 ## 2. (Optional) Sign in
 
@@ -72,6 +74,16 @@ Open Claude Code or Codex in any project. Within seconds you'll see a new sessio
 - Claude Code blocks non-localhost hook URLs. Use `setup-relay.sh` instead of `setup.sh`.
 - Check the relay daemon is running: `launchctl list | grep agentpulse` on macOS.
 
-**Authentik / SSO deployment**
+**Forwardauth / SSO deployment**
 - See [[Deployment]] for the Traefik forwardauth + wildcard-cert setup.
-- The `/api/v1/hooks` path must remain publicly reachable (no Authentik middleware) — hooks authenticate via API key.
+- The `/api/v1/hooks` path must remain publicly reachable (no forwardauth middleware) — hooks authenticate via API key.
+
+## Driving AgentPulse from an AI agent (MCP)
+
+Once you have a key, an external Claude Code / Codex CLI session (or any MCP client) can observe and optionally orchestrate this instance directly instead of going through the dashboard:
+
+```bash
+agentpulse mcp install --mint my-agent   # from a checkout; observe-only by default
+```
+
+See [[MCP Server]] for the full tool catalog and the security notes to read before minting an orchestration-capable key.

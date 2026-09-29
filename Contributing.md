@@ -50,8 +50,8 @@ src/
 │   │   ├── ask/           Global Ask chat (resolver, context, service)
 │   │   ├── channels/      Notification channels (Telegram today)
 │   │   └── *.ts           Session tracker, name generator, telemetry, …
-│   ├── db/                Drizzle schema + client + migrations
-│   ├── auth/              API key, Authentik header, local session, supervisor token
+│   ├── db/                Drizzle schema (SQLite + Postgres, per-dialect) + client + migrations
+│   ├── auth/              API key (ingest/observe/manage scopes), forwardauth header trust, local session, supervisor token
 │   └── ws/                WebSocket handler with pub/sub
 ├── web/
 │   ├── pages/             Top-level routes (Dashboard, SessionDetail, Ask, …)
@@ -62,16 +62,19 @@ src/
 ├── shared/                Types shared between server + web
 └── supervisor/            Per-machine capability + launch reporting (early)
 
+packages/agentpulse-mcp/   MCP server package (publishes as @agentpulse/mcp)
 deploy/k8s/                Reference k8s manifests
+deploy/overlays/postgres/  Kustomize overlay for Postgres-backed deployments
 scripts/                   setup.sh, setup-relay.sh, relay.ts, statusline.sh, …
 telemetry-worker/          Cloudflare Worker (opt-out usage pings)
-thoughts/                  Research + plans (not checked into public repo history)
+thoughts/                  Research + plans (mostly gitignored; a small number of
+                            already-merged follow-up stubs remain tracked)
 ```
 
 ## Conventions
 
 - **Biome** for formatting (tabs, double quotes, semicolons). Run `bunx biome check --fix` before committing.
-- **Drizzle schema** — every new table goes in `src/server/db/schema.ts` AND gets a matching `CREATE TABLE IF NOT EXISTS` in `src/server/db/client.ts`. Migrations for existing deploys are `ALTER TABLE ADD COLUMN` lines in the `migrations` array (append-only; idempotent; retries on lock).
+- **Drizzle schema, two dialects** — schema lives in `src/server/db/schema/{core,ai,ask-projects}/`, one file per table, with per-dialect entry files (`schema/sqlite.ts`, `schema/postgres.ts`). A schema change needs migrations generated for **both** dialects in lockstep: `bun run db:generate:sqlite` and `bun run db:generate:postgres` (writes to `drizzle/sqlite/` and `drizzle/postgres/`). CI fails a PR that adds one without the other. See the repo's `CONTRIBUTING.md` → "Database migrations" for the full workflow, including the legacy SQLite `initializeDatabase()` path still used by existing (non-fresh) SQLite installs.
 - **No floating promises** — use `void foo()` or `await`.
 - **Tests live next to code** — `foo.test.ts` beside `foo.ts`. Use the shared `src/server/services/ai/__test_db.ts` helper for tests that need a real DB.
 - **Hook ingest must be fast** — < 50ms response, always return 200. Real work goes into the event processor which runs async after the response.
@@ -103,6 +106,24 @@ See [good-first-issue #2](https://github.com/jstuart0/agentpulse/issues/2) (Slac
 5. If the channel has interactive callbacks (button taps), add a signed webhook route outside the `api` auth bundle.
 6. Tests for signature verification + message formatting.
 
+## Adding an MCP tool
+
+See [[MCP Server]] for the tool catalog and scope model. Short version:
+
+1. New tools live in `packages/agentpulse-mcp/src/tools/<domain>.ts`, registered via
+   `registerReadTool()` (observe-eligible reads) or `registerMutatingTool()` (manage-only
+   writes) — never a raw `.registerTool()` call outside `server.ts`; a guard
+   (`check:mcp-no-raw-register-tool`) fails CI on that.
+2. A read tool whose REST DTO carries secrets, env vars, launch specs, or claim tokens must
+   register under `flags.hasManage` only, not `flags.hasObserve` — see the file-level comments
+   in `tools/catalog.ts` for the audited exclusion list and why.
+3. `packages/agentpulse-mcp/` is a self-contained, separately-publishable package: it must not
+   import from the main app's `src/server/` or `src/shared/` (`check:mcp-no-cross-boundary-import`
+   guards this) and must never write to stdout outside `log.ts`/`cli.ts` (`check:no-console-log-mcp`
+   guards this — the stdio transport owns stdout for the JSON-RPC stream).
+4. Add the tool to the drift-guard test's expected tool-name set (`tool-invariants.test.ts`) and to
+   the catalog table in `docs/MCP.md`.
+
 ## Design notes — things that will save you time
 
 - The `api` Hono sub-bundle gets mounted under both `/api` and `/app-api`. Public routes (webhooks, hooks) must be mounted **outside** it because sibling routers' `.use("*", requireAuth())` cascade across the whole bundle when merged via `api.route()`.
@@ -111,7 +132,7 @@ See [good-first-issue #2](https://github.com/jstuart0/agentpulse/issues/2) (Slac
 
 ## PR workflow
 
-1. Fork, branch from `dev` (not `main`).
+1. Fork, branch from `main`.
 2. Ship the smallest unit that makes sense as a PR. 3–8 files is great. 50+ files needs a design comment on the issue first.
 3. Write tests for the happy path + the edge case you thought about while writing the feature.
 4. Biome clean, typecheck clean, tests green locally.

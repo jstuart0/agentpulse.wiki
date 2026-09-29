@@ -20,7 +20,7 @@ No — `bun run start` works against a production build. Docker is the path of l
 Yes, if the image supports your architecture — the published image is `linux/amd64` today. A PR for multi-arch builds is welcome. The SQLite backend keeps the footprint small (~100MB RAM idle).
 
 **Can two users share one instance?**
-Yes for local accounts (each gets their own `/login`); Authentik SSO is per-user. Watcher configs aren't scoped per-user today though — HITL approvals are shared, so if your teammate approves a HITL request, the session acts on it. If you need strict per-user isolation, run separate instances.
+Yes for local accounts (each gets their own `/login`); forwardauth SSO (Authentik or another supported IdP) is per-user too. Watcher configs aren't scoped per-user today though — HITL approvals are shared, so if your teammate approves a HITL request, the session acts on it. If you need strict per-user isolation, run separate instances.
 
 ## Hooks + agents
 

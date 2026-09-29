@@ -120,6 +120,13 @@ curl $BASE/api/v1/projects/$ID/sessions
 curl -X DELETE $BASE/api/v1/projects/$ID
 ```
 
+`GET /api/v1/projects` (full detail, including `notes`/`metadata` and an unredacted
+`githubRepoUrl`) requires a `manage`-scoped key. If you only need the id/name/defaults — e.g. an
+`observe`-scoped MCP client picking a project to launch against — use `GET /api/v1/projects/summary`
+instead: same list, minus `notes`/`metadata`/`cwd`, with `githubRepoUrl` reduced to
+`origin`+`pathname` (userinfo, query string, and fragment stripped). The MCP server exposes this as
+`list_projects_summary`; see [[MCP Server]].
+
 You can also reach all of this from Ask:
 
 - *"add a project named myapp at /Users/me/dev/myapp"* — multi-turn drafting walks you through `defaultAgentType`, `defaultLaunchMode`, etc.

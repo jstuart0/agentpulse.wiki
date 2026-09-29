@@ -19,7 +19,8 @@ AgentPulse is for you.
 - **Projects** — first-class projects with cwd-based session resolution. Templates inherit project defaults with per-field overrides. Auto-created on template save when no project exists for the cwd.
 - **Ask assistant** — chat with your session state. Now also a command surface: launch sessions, edit projects, set up alert rules, archive in bulk, summarize past sessions — all in natural language with HITL approval. "How's the auth refactor going?" / "Any stuck agents?" / "Status across all active tabs?"
 - **Telegram integration** — DM the bot to ask questions or approve HITL requests. Inline buttons, grounded replies.
-- **Self-hosted** — Bun + Hono + SQLite. Single container. Runs on a $100 mini PC.
+- **MCP server** — let an external AI agent (Claude Code, Codex CLI, or any MCP client) observe and orchestrate your fleet directly, gated behind a scoped API key. See [[MCP Server]].
+- **Self-hosted** — Bun + Hono + SQLite (or PostgreSQL for multi-replica). Single container. Runs on a $100 mini PC.
 
 ## Start here
 
@@ -29,19 +30,22 @@ AgentPulse is for you.
 - [[AI Watcher]] — autonomous session observer + HITL loop
 - [[Ask Assistant]] — the global / Telegram chat on top of your session state
 - [[Telegram Channel]] — bot setup, webhook vs. polling, Ask-via-Telegram
+- [[MCP Server]] — drive AgentPulse from Claude Code / Codex CLI over the Model Context Protocol
 - [[Deployment]] — Docker, Kubernetes, reverse-proxy auth
+- [[Upgrading]] — release-by-release upgrade notes (start here before pulling a new image)
+- [[Supervisor Troubleshooting]] — crash loops, ownership errors, credential rotation
 - [[Contributing]] — repo layout, dev setup, conventions, where to start
 - [[FAQ]] · [[Roadmap]]
 
 ## Target audience
 
-AgentPulse is built for **home-labbers running AI tooling for themselves** and **developers building agentic infrastructure**. It's dogfooded daily on a Proxmox / k8s cluster behind Authentik SSO, and deliberately kept to one container + one SQLite file so you can run it anywhere you'd run a reverse proxy.
+AgentPulse is built for **home-labbers running AI tooling for themselves** and **developers building agentic infrastructure**. It's dogfooded daily on a self-hosted Kubernetes cluster behind forwardauth SSO (Authentik by default; any forwardauth-capable IdP works), and deliberately kept to one container + one SQLite file (or Postgres, for multi-replica) so you can run it anywhere you'd run a reverse proxy.
 
 ## Project status
 
-Pre-1.0 (`0.2.0-pre.1`). Breaking changes still possible. The core (sessions, events, dashboard, hooks) is stable and used in production daily; the AI control-plane features (watcher, Ask, Telegram) are gated behind Labs flags that default off for exactly that reason.
+Pre-1.0. Latest tagged release is `v0.5.0`; `main` has moved on since — an MCP server, hook-delivery dedup, supervisor-ownership hardening, and more have landed and are queued for the next release (see the [CHANGELOG](https://github.com/jstuart0/agentpulse/blob/main/CHANGELOG.md)'s `[Unreleased]` section). Breaking changes are still possible pre-1.0. The core (sessions, events, dashboard, hooks) is stable and used in production daily; the AI control-plane features (watcher, Ask, Telegram) are gated behind Labs flags that default off for exactly that reason.
 
-Shipping cadence is high — see the [CHANGELOG](https://github.com/jstuart0/agentpulse/blob/main/CHANGELOG.md) for what's landed recently.
+Shipping cadence is high — see the [CHANGELOG](https://github.com/jstuart0/agentpulse/blob/main/CHANGELOG.md) for what's landed recently, or [[Roadmap]] for what's shipped release-by-release and what's next.
 
 ## Get involved
 
