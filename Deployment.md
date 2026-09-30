@@ -95,11 +95,16 @@ See `deploy/overlays/postgres/README.md` for the full pre-flight checklist.
 
 SQLite + `WAL` continues to handle single-pod deployments fine. Use the base manifests (`kubectl apply -k deploy/k8s/`) for single-replica SQLite deployments.
 
-### Upgrading to migration 0003 (event dedup)
+### Upgrading to migration 0003 / 0004
 
 If you're upgrading across the release that added `events.dedup_key` (hook-delivery
-dedup), read [[Upgrading]] first — Postgres deployments with a large `events`
-table may want to build the new unique index out-of-band before rolling out.
+dedup, migration 0003) or the one that added Copilot CLI support and an
+`(agent_type, last_activity_at)` sessions index (migration 0004), read
+[[Upgrading]] first — Postgres deployments with a large `events`/`sessions`
+table may want to build the new indexes out-of-band before rolling out.
+**Re-run every installer after upgrading past migration 0004** — Codex's hooks
+are rewritten in the new `command` shape and need a `/hooks` re-trust inside
+Codex once.
 
 ## Env vars reference
 

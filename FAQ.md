@@ -28,7 +28,16 @@ Yes for local accounts (each gets their own `/login`); forwardauth SSO (Authenti
 Claude Code blocks hooks to non-localhost IPs as a security measure. Use `curl -sSL https://your-agentpulse/setup-relay.sh | bash -s -- --key ap_your_key` instead — it installs a localhost daemon that forwards events to your remote AgentPulse.
 
 **Does AgentPulse work with agents other than Claude Code / Codex?**
-Not out of the box, but any tool that can POST an HTTP hook with an `X-Agent-Type` header and a reasonable event shape will work. The event processor normalizes fields (`src/server/services/event-normalizer.ts`) so adding a new agent type means adding a normalizer branch + optional status snippet. PRs welcome.
+As of the Copilot CLI release, GitHub Copilot CLI is observed too — its own hooks file (`~/.copilot/hooks/agentpulse.json`), a dedicated badge, and an "Observed only" hint, since AgentPulse can't launch or steer it. Beyond the three built-in agent types, any tool that can POST an HTTP hook with an `X-Agent-Type` header and a reasonable event shape will work in principle. The event processor normalizes fields per-agent (`src/server/services/agents/canonicalize.ts`) so adding a new agent type means adding a canonicalizer branch + hook-command generator + entries in `AGENT_METADATA`. PRs welcome.
+
+**Why do Codex sessions stop appearing after I upgrade?**
+Codex 0.145+ dropped support for AgentPulse's old `"type": "http"` hooks; the installer now writes `"type": "command"` hooks instead. Re-run `setup-hooks.sh` / `setup-relay.sh` / `/setup.sh`, then run `/hooks` inside Codex once to trust the new entries — Codex silently skips untrusted hooks. Re-running the installer with an unchanged URL/key just prints "Codex hooks unchanged — no re-trust needed" and doesn't touch the file, so you only need to re-trust after an actual rewrite.
+
+**Why did my direct-install hooks stop authenticating?**
+Codex and Copilot CLI hooks authenticate with `curl -H "@$f"`, reading the key from `~/.agentpulse/hook-auth-header` (mode `0600`) rather than argv. That form needs **curl >= 7.55** — an older curl silently sends no `Authorization` header at all instead of failing loudly, so every hook 401s with no obvious cause. The installer checks your curl version and refuses to write hooks below that floor; use the relay instead if you can't upgrade curl (it proxies hooks through itself, so the agent-side curl never needs to carry the header).
+
+**Where does the API key live after setup?**
+Direct Codex/Copilot installs: `~/.agentpulse/hook-auth-header` (mode `0600`), never in the hooks file or argv. Direct Claude Code installs: `~/.agentpulse/env` (mode `0600`), sourced by a key-free line added to `.zshrc`/`.bashrc`/`.profile` — the key itself is never written into a shell rc file. It's never plaintext-exported in a profile by current installers; an older plaintext `export AGENTPULSE_API_KEY=...` line is left alone with a warning and the `sed` command to remove it.
 
 **Why does my dashboard show sessions as "idle" right after they finish?**
 Sessions enter `idle` if no `Stop` event arrives within a few seconds of the last activity. If `Stop` lands, they go to `completed`. Working sessions can't go idle until they stop working — a small session state machine in `session-tracker.ts` enforces that ordering.

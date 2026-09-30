@@ -19,8 +19,12 @@ High-level map of how AgentPulse is built. If you're contributing, start here be
 ```
 ┌───────────────┐   HTTP hook    ┌───────────────┐  async    ┌──────────────┐
 │ Claude Code   │ ──────────────>│  AgentPulse   │─────────> │ Event        │
-│ or Codex CLI  │                │  /api/v1/hooks │           │ Processor    │
-└───────────────┘                └───────┬───────┘           └──────┬───────┘
+│               │                │  /api/v1/hooks │           │ Processor    │
+├───────────────┤                └───────┬───────┘           └──────┬───────┘
+│ Codex CLI /   │  detached          │                          │
+│ Copilot CLI   │  command hook      │                          │
+│ (curl, backgrounded, always exits 0)  │                          │
+└───────┬───────┘                        │                          │
        │                                 │                          │
        │ (if remote machine)             │                          │
        ▼                                 ▼                          ▼
@@ -33,6 +37,8 @@ High-level map of how AgentPulse is built. If you're contributing, start here be
                                                              │ Dashboard UI │
                                                              └──────────────┘
 ```
+
+Codex and Copilot CLI don't get AgentPulse's own async HTTP hook type — only Claude Code supports it. Instead their `hooks.json`/`~/.copilot/hooks/agentpulse.json` entries run a small detached shell `command` that drains the payload, backgrounds a `curl` POST (2s max-time, independent of the outer hook's own timeout), never writes to stdout/stderr, and always exits `0` — so a hook can never fail an agent's turn or block on a slow AgentPulse. Copilot CLI is observed only (`copilot_cli` in `AGENT_METADATA`, excluded from `LAUNCHABLE_AGENT_TYPES`): it has no launch/prompt/stop path through AgentPulse.
 
 Three guarantees the hook path must uphold:
 

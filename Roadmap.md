@@ -1,15 +1,21 @@
 # Roadmap
 
-> **On `main`, not yet released:** an MCP server (`agentpulse mcp serve`/`install`, published as
-> `@agentpulse/mcp` once the first `mcp-v*` release tag ships) with `observe`/`manage`-scoped API
-> keys, letting Claude Code / Codex CLI / any MCP client observe and orchestrate a fleet directly —
-> see [[MCP Server]]; durable hook-delivery dedup keyed by identity rather than content comparison,
-> fixing repeated tool calls silently collapsing into one row; a fix for a mount-order bug that
-> crash-looped supervisors enrolled before the AGEN-9 API-key-scope backfill; a fix closing a gap
-> where one supervisor could act on a session another supervisor owned; strict `400` rejection of an
-> unrecognized `agent_type` filter instead of a silent empty result; an observe-safe
-> `GET /projects/summary`. Full detail in the CHANGELOG's `[Unreleased]` section, and in
-> [[Upgrading]] for what to do before pulling a build past this point.
+> **On `main`, not yet released:** observed-only **GitHub Copilot CLI support** — a dedicated
+> hooks file (`~/.copilot/hooks/agentpulse.json`), badge, and "Observed only" hint, landing
+> alongside a **Codex CLI hooks overhaul** (native `command`-type hooks, since Codex 0.145 dropped
+> support for the old HTTP type — needs a one-time `/hooks` re-trust after upgrading); an MCP server
+> (`agentpulse mcp serve`/`install`, published as `@agentpulse/mcp` once the first `mcp-v*` release
+> tag ships) with `observe`/`manage`-scoped API keys, letting Claude Code / Codex CLI / any MCP
+> client observe and orchestrate a fleet directly — see [[MCP Server]]; durable hook-delivery dedup
+> keyed by identity rather than content comparison, fixing repeated tool calls silently collapsing
+> into one row; a fix for a mount-order bug that crash-looped supervisors enrolled before the
+> AGEN-9 API-key-scope backfill; a fix closing a gap where one supervisor could act on a session
+> another supervisor owned; strict `400` rejection of an unrecognized `agent_type` filter instead of
+> a silent empty result; an observe-safe `GET /projects/summary`; and roughly a dozen `⚠ breaking`
+> installer/relay changes (API keys no longer land in shell rc files, curl >= 7.55 required for
+> direct command hooks, relay requires an `Observe`-scoped key, and more). Full detail in the
+> CHANGELOG's `[Unreleased]` section — it's the canonical breaking-changes list, not duplicated here
+> — and in [[Upgrading]] for what to do before pulling a build past this point.
 
 > **Shipped in v0.5.0 (2026-07-17):** client-currency release — six new Claude Code hook events and
 > five new Codex CLI hook events, permission-wait visibility on the dashboard, Claude native

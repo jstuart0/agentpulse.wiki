@@ -1,6 +1,22 @@
 # Upgrading
 
-Most AgentPulse upgrades are pull-new-image, restart, done — migrations are idempotent and run automatically at boot. This page covers the upgrades that need operator attention beyond that, most recently the one that added `events.dedup_key`. Check the [CHANGELOG](https://github.com/jstuart0/agentpulse/blob/main/CHANGELOG.md)'s "Upgrade notes" subsections when you upgrade across a release boundary — this page summarizes the ones worth knowing about ahead of time.
+Most AgentPulse upgrades are pull-new-image, restart, done — migrations are idempotent and run automatically at boot. This page covers the upgrades that need operator attention beyond that, most recently the ones that added `events.dedup_key` (migration 0003) and Copilot CLI support + a sessions index (migration 0004, which also ships a Codex CLI hooks overhaul and about a dozen other breaking installer/relay changes). Check the [CHANGELOG](https://github.com/jstuart0/agentpulse/blob/main/CHANGELOG.md)'s "Upgrade notes" subsections — and its `[Unreleased]` → "Changed" list of `⚠ breaking` entries — when you upgrade across a release boundary; this page summarizes the operationally significant ones, but the CHANGELOG is the exhaustive, canonical list and isn't duplicated here.
+
+## Migration 0004 — Copilot CLI + sessions index (AGEN-13)
+
+Adds `idx_sessions_agent_type_last_activity` on `sessions (agent_type, last_activity_at)`. Idempotent (`IF NOT EXISTS`) on both SQLite and Postgres.
+
+- **SQLite**: runs inline at boot, fast at realistic sizes.
+- **Postgres**: building it takes a `SHARE` lock on `sessions` — milliseconds on a small-to-moderate table, safe inline. On a large table, pre-create it out-of-band before rolling out — see `deploy/k8s/README.md` → "Upgrading to migration 0004" for the exact `CONCURRENTLY` command and the `pg_index.indisvalid` verification steps (same shape as migration 0003 below).
+
+**Re-run every installer after upgrading** — `setup-hooks.sh`, `setup-relay.sh`, `/setup.sh`, `install-local.*`:
+
+- Codex's hooks are rewritten as `command`-type (the old `hooks.json` is backed up first as `hooks.json.agentpulse-bak.<timestamp>`) — run `/hooks` inside Codex once afterward to trust them. Codex 0.145+ silently skips untrusted hooks.
+- A relay key now needs `Hook ingest` + `Observe` — the installer refuses a key missing `Observe` (`--allow-missing-observe` installs anyway, with name/CLAUDE.md sync off).
+- An existing plaintext `export AGENTPULSE_API_KEY=...` line in your shell rc file is left in place with a removal warning, not edited automatically — new installs write the key to `~/.agentpulse/env` (mode `0600`) instead.
+- **`PUBLIC_URL` becomes load-bearing for `/setup-relay.sh`.** Without it (or with a `localhost` value), the served relay installer 503s for anyone not on the server's own machine. The Kubernetes manifests already set it.
+
+See [[Getting Started]] for the day-to-day installer walkthrough and [[Architecture]] for why Codex/Copilot use detached command hooks instead of AgentPulse's async HTTP hook type.
 
 ## Migration 0003 — event dedup (hook-delivery identity)
 

@@ -1,6 +1,6 @@
 # AgentPulse
 
-**A self-hosted command center for AI coding agents.** Monitor, orchestrate, and talk back to Claude Code / Codex CLI sessions across every machine you run them on — from a single dashboard.
+**A self-hosted command center for AI coding agents.** Monitor, orchestrate, and talk back to Claude Code / Codex CLI sessions across every machine you run them on — from a single dashboard. GitHub Copilot CLI sessions show up too, observed (not launchable).
 
 If you run AI coding agents and you're tired of:
 
@@ -13,7 +13,7 @@ AgentPulse is for you.
 
 ## What it does
 
-- **Dashboard** — every session (Claude Code + Codex) across every machine, live. Status badges, current-task summary, tool-use counts, plan progress.
+- **Dashboard** — every session (Claude Code, Codex, and observed-only Copilot CLI) across every machine, live. Status badges, current-task summary, tool-use counts, plan progress.
 - **Multi-machine** — hooks fire from any laptop / VM / container and stream to one place. Relay on macOS tunnels localhost-only hooks through to a remote server.
 - **AI watcher** — opt-in per-session autonomous loop that reads the transcript, decides what to do next (continue / ask / report / stop), and delivers HITL prompts to your phone.
 - **Projects** — first-class projects with cwd-based session resolution. Templates inherit project defaults with per-field overrides. Auto-created on template save when no project exists for the cwd.
@@ -43,7 +43,7 @@ AgentPulse is built for **home-labbers running AI tooling for themselves** and *
 
 ## Project status
 
-Pre-1.0. Latest tagged release is `v0.5.0`; `main` has moved on since — an MCP server, hook-delivery dedup, supervisor-ownership hardening, and more have landed and are queued for the next release (see the [CHANGELOG](https://github.com/jstuart0/agentpulse/blob/main/CHANGELOG.md)'s `[Unreleased]` section). Breaking changes are still possible pre-1.0. The core (sessions, events, dashboard, hooks) is stable and used in production daily; the AI control-plane features (watcher, Ask, Telegram) are gated behind Labs flags that default off for exactly that reason.
+Pre-1.0. Latest tagged release is `v0.5.0`; `main` has moved on since — an MCP server, hook-delivery dedup, supervisor-ownership hardening, observed-only GitHub Copilot CLI support, and a Codex CLI hooks overhaul (native `command` hooks, replacing the `http` type Codex 0.145 dropped support for) have landed and are queued for the next release (see the [CHANGELOG](https://github.com/jstuart0/agentpulse/blob/main/CHANGELOG.md)'s `[Unreleased]` section, which also lists a dozen breaking installer/relay changes — read it before upgrading). Breaking changes are still possible pre-1.0. The core (sessions, events, dashboard, hooks) is stable and used in production daily; the AI control-plane features (watcher, Ask, Telegram) are gated behind Labs flags that default off for exactly that reason.
 
 Shipping cadence is high — see the [CHANGELOG](https://github.com/jstuart0/agentpulse/blob/main/CHANGELOG.md) for what's landed recently, or [[Roadmap]] for what's shipped release-by-release and what's next.
 
