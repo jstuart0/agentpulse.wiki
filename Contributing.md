@@ -56,13 +56,13 @@ src/
 ├── web/
 │   ├── pages/             Top-level routes (Dashboard, SessionDetail, Ask, …)
 │   ├── components/        Reusable UI
-│   ├── stores/            Zustand stores (sessions, events, labs, user, prefs, tabs)
+│   ├── stores/            Zustand stores (sessions, events, labs, user, prefs, tabs, reachability, ...)
 │   ├── hooks/             useSessions, useWebSocket
 │   └── lib/               API client, theme, utils
 ├── shared/                Types shared between server + web
-└── supervisor/            Per-machine capability + launch reporting (early)
+└── supervisor/            Per-machine supervisor: launch/control, the report gate, offline outbox, Codex approvals
 
-packages/agentpulse-mcp/   MCP server package (publishes as @agentpulse/mcp)
+packages/agentpulse-mcp/   MCP server package (publishes as @craze0/agentpulse-mcp)
 deploy/k8s/                Reference k8s manifests
 deploy/overlays/postgres/  Kustomize overlay for Postgres-backed deployments
 scripts/                   setup.sh, setup-relay.sh, relay.ts, statusline.sh, …
@@ -128,7 +128,12 @@ See [[MCP Server]] for the tool catalog and scope model. Short version:
 
 - The `api` Hono sub-bundle gets mounted under both `/api` and `/app-api`. Public routes (webhooks, hooks) must be mounted **outside** it because sibling routers' `.use("*", requireAuth())` cascade across the whole bundle when merged via `api.route()`.
 - When returning streaming responses, **don't** use Hono's `streamSSE` helper — it sets `Transfer-Encoding: chunked`, forbidden on HTTP/2. Use a plain `new Response(readableStream, { headers })` with `Content-Type: text/event-stream`.
-- The watcher should **never** subscribe to `session_updated` — every hook ingest and the 60-second stale sweeper emit that event, flooding the queue. Use `session_event` only.
+- The watcher should **never** subscribe to `session_updated` — every hook ingest and the 60-second stale sweeper emit that event, flooding the queue. It wakes only at turn boundaries (`turn-identity.ts`).
+- **Prompts to a session leave through one function**, `dispatchPrompt` (`proposal-resolution.ts`). A drift test pins its callers; don't add another path.
+- **Session rows leave the server through `mapSessionDto`** and `ingest_key_id` never does. Anything that decides access must not read `reported_host`: it is self-declared.
+- **A feature touches every client.** Plans carry a Client parity section covering the web dashboard, the MCP package (its wire types are vendored, with parity tests), the phone app, and Telegram/Ask. A contract change (a DTO field, a refusal code, a push payload) counts even when nothing new is visible.
+- **Two dialects, in lockstep.** Migrations for SQLite and Postgres are numbered together from `0011` on; list both folders for the next number.
+- **Never commit real domains, internal IPs, hostnames or keys.** Replace private values with placeholders before committing.
 
 ## PR workflow
 
@@ -136,7 +141,7 @@ See [[MCP Server]] for the tool catalog and scope model. Short version:
 2. Ship the smallest unit that makes sense as a PR. 3–8 files is great. 50+ files needs a design comment on the issue first.
 3. Write tests for the happy path + the edge case you thought about while writing the feature.
 4. Biome clean, typecheck clean, tests green locally.
-5. Open the PR against `dev`. CI runs the same checks.
+5. Open the PR against `main`. CI runs the same checks.
 6. Maintainer review usually within 48h.
 
 ## Code of conduct

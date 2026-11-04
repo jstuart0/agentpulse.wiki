@@ -42,9 +42,26 @@ user message
 persist assistant message
 ```
 
-State-mutating intents create an `ai_action_requests` row and reply "Queued a *<action>* — approve in inbox." Non-destructive intents (pin, note, rename) execute directly with the resolved session name embedded in the reply for verification. Read-only intents (search, digest, qa) return formatted text directly.
+State-mutating intents create an `ai_action_requests` row (in team mode, action requests are decided by admins) and reply "Queued a *<action>* — approve in inbox." Non-destructive intents (pin, note, rename) execute directly with the resolved session name embedded in the reply for verification. Read-only intents (search, digest, qa) return formatted text directly.
 
 **Classifier failure is visible**: if the LLM provider returns non-JSON (some local models do this when they emit chain-of-thought), the handler prepends a "*Heads up: I tried to detect X but the classifier failed — answering as a normal question*" preamble and falls through to the normal Ask completion. The user is never silently mis-classified.
+
+## Behavior worth knowing
+
+- **Questions about state use the dashboard's state.** "Which sessions are going / running / working / in progress / right now" lists the sessions the dashboard shows as Working; "which are waiting" and "what needs attention" use WAITING and ERROR. Filler words no longer become a text search.
+- **Follow-ups keep their subject.** A message that points back ("what did it change?", "and the other one?") starts from up to two sessions the previous answer was built from. A new subject that the message names outranks them.
+- **Models that think first.** Every call that produces an answer or a decision asks the provider to skip its reasoning phase. If a model still returns no answer text, Ask shows an error instead of the model's partial reasoning. Query expansion is optional and is skipped for two minutes after a failure.
+- **A provider for quick calls.** Settings → AI → "Use for quick calls" sends the short helper calls (intent checks, query expansion, alert-rule checks) to a small, fast model first so they don't queue behind a long call. Answers and summaries stay on the default provider. If the quick provider fails or times out (`AGENTPULSE_AI_FAST_PROVIDER_TIMEOUT_SECONDS`, 5 s) the call repeats once on the default.
+- **Replies outlive the page.** Once a turn has started it finishes and saves its reply even if you close the page, and a paired phone is notified. `POST /ai/ask/threads/:id/cancel` stops a running answer (the asker; an admin in team mode).
+- **Threads belong to whoever asked them.** In team mode only the asker or an admin can read, list, archive or cancel a thread; anyone else gets the same 404 as for a thread that doesn't exist. Threads from before ownership existed are admin-only in team mode. A phone's `respond` key reads only threads its own person (or that exact key) asked.
+
+## Limits
+
+- At most two Ask turns run at once across the web and Telegram (`AGENTPULSE_ASK_MAX_CONCURRENT`, 1 to 8). A turn that finds both slots taken waits up to 30 seconds, then is refused: the web answers `503` with `Retry-After`, the streaming reply sends an error, and Telegram replies that Ask is busy.
+- A message over 8,000 characters is refused (`400 message_too_long`; a reply on Telegram). Pinned `sessionIds` are at most 20 strings of 128 characters. A request body over 256 KiB is `413`.
+- A failed turn answers with a fixed message and the detail goes to the server log, not the chat. Two known exceptions: a model provider's error text is shown inline on a failed assistant message, and some launch set-up failures (scratch workspace or clone) include the underlying message.
+- Model calls have time limits: `AGENTPULSE_ASK_ANSWER_TIMEOUT_SECONDS` (180 s) for the answer and per-session Q&A, `AGENTPULSE_AI_HELPER_TIMEOUT_SECONDS` (20 s) for the helper calls.
+- Semantic (vector) search is SQLite-only. When it is on, a scan covers the newest 50,000 vectors of the active model within a 4-second budget and a bounded CPU share; older events are still found by keyword search. A background pass keeps the index current. See [[Deployment]] for the variables.
 
 ## Two surfaces, one thread model
 

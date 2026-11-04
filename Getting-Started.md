@@ -4,7 +4,19 @@ Get AgentPulse running and stream your first Claude Code / Codex / Copilot CLI s
 
 ## 1. Run AgentPulse
 
-The fastest path is Docker with auth disabled (safe for local-only use):
+### Local service (no Docker)
+
+On macOS or Linux, one command installs AgentPulse with Bun and SQLite, starts the web app and a local supervisor as services, and sets up Claude Code and Codex hooks:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/jstuart0/agentpulse/main/scripts/install-local.sh | bash
+```
+
+It needs `curl` and `git`, plus `python3` for the supervisor and hooks. If it can't find a Bun 1.3.12 or newer that is owned by you or root and not writable by others, it installs a pinned Bun 1.3.12 (checked against its SHA-256) into `~/.agentpulse/bun`, which also needs `unzip` and `shasum` or `sha256sum`. It lists anything missing, with the command to install it, before it changes anything. Data lives in `~/.agentpulse/data`. Re-running the script is an upgrade and **restarts both services**, which ends sessions the supervisor launched, so finish or stop them first. Windows has `install-local.ps1`; the PowerShell paths have never been executed on Windows.
+
+### Docker
+
+The other fast path is Docker with auth disabled (safe for local-only use):
 
 ```bash
 docker run -d \
@@ -25,7 +37,7 @@ That's it. Open http://localhost:3000 — you'll see an empty dashboard with a *
 
 If you ran with `DISABLE_AUTH=true`, skip this.
 
-If you ran without that flag, the dashboard will redirect to `/login`. Because this is the first user on the instance, signup auto-enables and the account you create becomes the admin.
+If you ran without that flag, the dashboard redirects to `/login`. First-run signup is **off by default**. Either set `AGENTPULSE_ALLOW_SIGNUP=true` (the first account you create becomes the admin; once any user exists, signup needs a signed-in admin), or bootstrap an admin with `AGENTPULSE_LOCAL_ADMIN_USERNAME` and `AGENTPULSE_LOCAL_ADMIN_PASSWORD` (12+ characters). On first start the server also generates an API key and prints it in its logs.
 
 ## 3. Mint an API key (if auth is on)
 
@@ -66,7 +78,13 @@ Open Claude Code, Codex, or Copilot CLI (if you set it up) in any project. Withi
 
 ## 6. What next?
 
-- **Enable the AI watcher** — Settings → AI. Paste an LLM provider (Anthropic / OpenAI / Ollama / LM Studio / etc.), flip Labs → AI features on, enable watcher per-session.
+- **Keep a directory out of AgentPulse** — `agentpulse exclude add ~/scratch` writes `~/.agentpulse/exclude`. Sessions in listed directories are never reported; the rules are checked on your machine and the server never learns them. `agentpulse exclude check` tells you which senders enforce them. `AGENTPULSE_SKIP=1` skips a single run. Claude Code posting straight to the server does not apply path rules; use the relay. The Setup page has an "Exclude directories" card.
+- **Share it with a team** — Settings → Team switches the instance from solo to team mode (or set `AGENTPULSE_MODE=team`). Needs authentication. See [[Architecture]] → "Solo and team mode".
+- **Pair a phone** — Settings → Mobile → "Pair a phone" shows a one-time QR code for the companion app. See [[Architecture]] → "Mobile companion".
+- **Answer Codex approvals** — for Codex sessions AgentPulse launches, requests to run commands or change files appear on the session page. See [[Architecture]] → "Managed Codex approvals".
+
+- **Enable the AI watcher** — Settings → AI. Paste an LLM provider (Anthropic / OpenAI / Ollama / LM Studio / etc.), flip AI enabled on, enable the watcher per session and pick Notify and/or Continue. Needs `AGENTPULSE_AI_ENABLED=true` and `AGENTPULSE_SECRETS_KEY`. See [[AI Watcher]].
+- **Summarize a session** — Settings → Labs → Session summary, then press **Summarize this session** on a session's Summary tab. Nothing is sent to your provider until you do.
 - **Connect Telegram** — Settings → Telegram. Paste a bot token from @BotFather, pick polling mode (works from any network), enroll a chat by scanning the QR. HITL approvals + conversational Ask land in your phone. See [[Telegram Channel]].
 - **Try Ask** — Settings → Labs → Ask assistant. Then `/ask` becomes a chat panel over your live session state. See [[Ask Assistant]].
 
@@ -89,6 +107,9 @@ Open Claude Code, Codex, or Copilot CLI (if you set it up) in any project. Withi
 **Copilot CLI sessions not appearing**
 - Setup only writes Copilot hooks when it detects `copilot` on `PATH` or a `~/.copilot` directory. Install Copilot CLI first, then re-run the installer (or `scripts/setup-hooks.sh --agent copilot_cli` directly).
 - Copilot is observed only — a session shows up, but there's no launch/prompt/stop control for it.
+
+**The dashboard says "Can't reach the server. Retrying…"**
+- The server isn't answering. The page stays on screen and probes `/api/v1/health` after 1 s, 2 s, 4 s, then every 30 s, and recovers by itself when the server returns. See [[FAQ]].
 
 **Forwardauth / SSO deployment**
 - See [[Deployment]] for the Traefik forwardauth + wildcard-cert setup.

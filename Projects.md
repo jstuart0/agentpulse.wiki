@@ -68,6 +68,17 @@ Linking a template to a project enables live inheritance for these fields:
 
 The `GET /api/v1/templates` list endpoint resolves project values via a single IN-batch query so resolution stays O(1) extra queries no matter the list size. The `GET /api/v1/templates/:id` endpoint also includes a `resolvedProject` field with the project metadata.
 
+## Launch privileges on templates (since v0.10.0)
+
+A template's `approvalPolicy` and `sandboxMode` are now enforced. Until then the supervisor recorded them and applied neither. The launch preview shows exactly the flags that will run, from one mapping the server and the supervisor share.
+
+- **Claude Code:** `manual`, `suggest` and `untrusted` start it with `--permission-mode default`. A headless launch has nobody to approve tool calls, so anything needing permission is denied; the preview warns. `default` or unset adds no flag.
+- **Codex (managed):** those same three values start the thread with approval `untrusted`, and `read-only`, `workspace-write` and `danger-full-access` sandboxes pass through. The launch record shows what Codex reported it applied, and a launch fails if Codex reports a narrower guarantee than requested.
+- **Refused, never run with defaults:** approval `auto` and `on-failure` for both agents, and sandbox `read-only` and `workspace-write` for Claude Code (it has no sandbox flag). The template list and editor flag existing templates that carry these and offer a change.
+- **Unset or `default` means the agent's own default,** which a user's or project's own settings files and hooks can widen. The preview says so.
+- A launch with a policy or sandbox is sent only to a supervisor that advertises `enforces_launch_privileges`, so update supervisors first. The host also re-checks the launch directory against its trusted roots and refuses env variables that change where the agent reads its settings.
+- `POST /launches` accepts `metadata.clientRequestId` as an idempotency key (48 hours, per requester).
+
 ## Project deletion is transactional
 
 `DELETE /api/v1/projects/:id` runs three operations in a single Drizzle transaction:
